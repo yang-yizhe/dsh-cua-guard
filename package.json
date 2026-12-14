@@ -1,6 +1,6 @@
 {
   "name": "dsh-cua-guard",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Safety middleware for DeepSeek Harness Computer Use: policy gates, tiered desktop mutex, held-input watchdog, and redacted audit reports.",
   "repository": {
     "type": "git",
@@ -24,7 +24,10 @@
     "tests",
     "cordis.patch.yml",
     "locale/*.json",
-    "docs",
+    "docs/ACCEPTANCE.md",
+    "docs/DETAIL.md",
+    "docs/DETAIL.zh.md",
+    "docs/preview.svg",
     "assets",
     "icon.svg",
     "SKILL.md",
@@ -50,11 +53,12 @@
     "@deepseek-ai/cordis": "~4.2.0",
     "@deepseek-ai/dsh-tools": "0.3.0-rc.2"
   },
-  "dependencies": {
+  "optionalDependencies": {
     "typescript": "^5.9.3"
   },
   "devDependencies": {
-    "@types/node": "^24.0.0"
+    "@types/node": "^24.0.0",
+    "typescript": "^5.9.3"
   },
   "dsh": {
     "bundle": {

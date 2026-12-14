@@ -4,6 +4,7 @@ import { dirname, extname, join } from 'node:path'
 import {
   AuditLogger,
   expandUserPath,
+  redactUserHomePath,
   redactSecrets,
   resolveAuditDir,
   sanitize,
@@ -65,6 +66,7 @@ function sanitizeRecordForReport(record: AuditRecord, config: GuardConfig): Audi
     ...(record.targetApp ? { targetApp: redactSecrets(record.targetApp) } : {}),
     ...(record.windowTitle ? { windowTitle: redactSecrets(record.windowTitle) } : {}),
     ...(record.reason ? { reason: redactSecrets(record.reason) } : {}),
+    ...(record.screenshotRef ? { screenshotRef: redactUserHomePath(record.screenshotRef) } : {}),
     sanitizedPayload: sanitizePayloadForReport(record.sanitizedPayload, config),
   }
 }

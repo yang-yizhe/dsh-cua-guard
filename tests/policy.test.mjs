@@ -164,11 +164,14 @@ test('Tier 3 session allowlist downgrades ASK only, never a hard DENY', () => {
   assert.equal(denied.decision, 'DENY')
 })
 
-test('modes: strict adds text/system-click confirmation, audit never blocks', () => {
+test('modes: strict adds text/setValue/system-click confirmation, audit keeps hard deny', () => {
   const strict = new PolicyEngine({ ...defaultGuardConfig(), mode: 'strict' })
   const typed = strict.evaluate(event({ method: 'typeText', params: { text: 'hello' } }))
   assert.equal(typed.decision, 'ASK')
   assert.equal(typed.ruleId, RULE_IDS.strictTypeText)
+  const valueWrite = strict.evaluate(event({ method: 'setValue', params: { value: 'hello' } }))
+  assert.equal(valueWrite.decision, 'ASK')
+  assert.equal(valueWrite.ruleId, RULE_IDS.strictTypeText)
   const systemClick = strict.evaluate(event({
     method: 'click',
     useSystemInput: true,
@@ -178,14 +181,62 @@ test('modes: strict adds text/system-click confirmation, audit never blocks', ()
   assert.equal(systemClick.ruleId, RULE_IDS.strictSystemClick)
 
   const audit = new PolicyEngine({ ...defaultGuardConfig(), mode: 'audit' })
-  const bypass = audit.evaluate(event({
+  const hardDeny = audit.evaluate(event({
     method: 'getApp',
     targetApp: '1Password',
     params: { selector: '1Password' },
   }))
-  assert.equal(bypass.decision, 'ALLOW')
-  assert.equal(bypass.wouldBe, 'DENY')
+  assert.equal(hardDeny.decision, 'DENY')
+  assert.equal(hardDeny.ruleId, RULE_IDS.sensitiveApp)
+  const askDowngraded = audit.evaluate(event({
+    method: 'typeText',
+    params: { text: 'rm -rf /tmp/demo' },
+  }))
+  assert.equal(askDowngraded.decision, 'ALLOW')
+  assert.equal(askDowngraded.wouldBe, 'ASK')
   assert.ok(audit.getStats().ruleHits[RULE_IDS.sensitiveApp] >= 1)
+
+  const permissiveAudit = new PolicyEngine({
+    ...defaultGuardConfig(),
+    mode: 'audit',
+    auditModeKeepsHardDeny: false,
+  })
+  const allowed = permissiveAudit.evaluate(event({
+    method: 'getApp',
+    targetApp: '1Password',
+    params: { selector: '1Password' },
+  }))
+  assert.equal(allowed.decision, 'ALLOW')
+  assert.equal(allowed.wouldBe, 'DENY')
+})
+
+test('held modifiers combine with pressKey and sendKeyEvent without blocking release', () => {
+  const policy = new PolicyEngine(defaultGuardConfig())
+  const press = policy.evaluate(event({
+    method: 'pressKey',
+    params: { key: 'q', modifiers: [] },
+  }), { heldModifiers: ['command'] })
+  assert.equal(press.decision, 'DENY')
+  assert.equal(press.ruleId, RULE_IDS.dangerousShortcut)
+
+  const sendDown = policy.evaluate(event({
+    method: 'sendKeyEvent',
+    params: { key: 'q', direction: 'down' },
+  }), { heldModifiers: ['command'] })
+  assert.equal(sendDown.decision, 'DENY')
+  assert.equal(sendDown.ruleId, RULE_IDS.dangerousShortcut)
+
+  const release = policy.evaluate(event({
+    method: 'sendKeyEvent',
+    params: { key: 'command', direction: 'up' },
+  }), { heldModifiers: ['command'] })
+  assert.equal(release.decision, 'ALLOW')
+
+  const duplicate = policy.evaluate(event({
+    method: 'pressKey',
+    params: { key: 'q', modifiers: ['command'] },
+  }), { heldModifiers: ['cmd', 'command'] })
+  assert.equal(duplicate.decision, 'DENY')
 })
 
 test('confirmBeforeSend asks on Enter in messaging apps', () => {
@@ -217,6 +268,8 @@ test('config loader merges arrays additively and normalizes aliases', () => {
       watchdogIdleMs: 2000,
       mutexTimeoutMs: 1000,
       headlessAskFallback: 'allow',
+      auditModeKeepsHardDeny: false,
+      auditDir: '/tmp/demo-audit',
     }))
     const loaded = loadGuardConfig(path)
     assert.equal(loaded.config.mode, 'strict')
@@ -225,6 +278,8 @@ test('config loader merges arrays additively and normalizes aliases', () => {
     assert.equal(loaded.config.headlessAskFallback, 'allow')
     assert.equal(loaded.config.watchdogIdleMs, 2000)
     assert.equal(loaded.config.mutexTimeoutMs, 1000)
+    assert.equal(loaded.config.auditModeKeepsHardDeny, false)
+    assert.equal(loaded.config.auditDir, '/tmp/demo-audit')
     assert.ok(loaded.config.sensitiveApps.includes('1Password'))
     assert.ok(loaded.config.sensitiveApps.includes('MyBank'))
     assert.ok(loaded.config.dangerousShortcuts.includes('Cmd+Q'))

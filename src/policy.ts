@@ -14,6 +14,7 @@ export const DEFAULT_SENSITIVE_APPS = [
   '1Password',
   'Bitwarden',
   'KeePass',
+  'KeePassXC',
   'Keychain Access',
   'System Settings',
   'System Preferences',
@@ -31,6 +32,16 @@ export const DEFAULT_SENSITIVE_APPS = [
   '建设银行',
   '农业银行',
   '招商银行',
+  'com.1password',
+  'com.agilebits.onepassword',
+  'com.bitwarden',
+  'org.keepassxc',
+  'com.apple.keychainaccess',
+  'com.apple.systempreferences',
+  'com.apple.systemsettings',
+  'com.apple.Passwords',
+  'Windows Security',
+  'SecurityHealth',
 ]
 
 export const DEFAULT_DANGEROUS_SHORTCUTS = [
@@ -102,6 +113,7 @@ export function defaultGuardConfig(): GuardConfig {
     headlessAskFallback: 'deny',
     redactTypeText: true,
     redactAllTypedText: true,
+    auditModeKeepsHardDeny: true,
     sensitiveApps: [...DEFAULT_SENSITIVE_APPS],
     dangerousShortcuts: [...DEFAULT_DANGEROUS_SHORTCUTS],
     sensitiveWindowPatterns: [...DEFAULT_SENSITIVE_WINDOW_PATTERNS],
@@ -234,6 +246,7 @@ export function loadGuardConfig(
 
   if (typeof input.confirmBeforeSend === 'boolean') config.confirmBeforeSend = input.confirmBeforeSend
   if (typeof input.headless === 'boolean') config.headless = input.headless
+  if (typeof input.auditModeKeepsHardDeny === 'boolean') config.auditModeKeepsHardDeny = input.auditModeKeepsHardDeny
 
   const watchdogIdleMs = positiveNumber(input.watchdogIdleMs)
   if (input.watchdogIdleMs !== undefined && watchdogIdleMs === undefined) {
@@ -285,7 +298,7 @@ function normalizeKey(value: string): string {
 }
 
 export function canonicalShortcut(key: string, modifiers: readonly string[] = []): string {
-  const normalizedModifiers = modifiers.map(normalizeModifier).sort()
+  const normalizedModifiers = [...new Set(modifiers.map(normalizeModifier))].sort()
   return [...normalizedModifiers, normalizeKey(key)].join('+')
 }
 
@@ -296,14 +309,15 @@ export function parseShortcut(shortcut: string): string {
   return canonicalShortcut(key, tokens)
 }
 
-function eventShortcut(event: CuaActionEvent): string | undefined {
+function eventShortcut(event: CuaActionEvent, heldModifiers: readonly string[] = []): string | undefined {
   if (event.method !== 'pressKey' && event.method !== 'sendKeyEvent') return undefined
+  if (event.method === 'sendKeyEvent' && event.params.direction === 'up') return undefined
   const key = typeof event.params.key === 'string' ? event.params.key : undefined
   if (!key) return undefined
   const modifiers = Array.isArray(event.params.modifiers)
     ? event.params.modifiers.filter((item): item is string => typeof item === 'string')
     : []
-  return canonicalShortcut(key, modifiers)
+  return canonicalShortcut(key, [...modifiers, ...heldModifiers])
 }
 
 function stringifyValue(value: unknown): string {
@@ -436,7 +450,7 @@ export class PolicyEngine {
     const appMatched = this.sensitiveApps.some(app => appText.includes(app) || codeText.includes(app))
     if (appMatched) record(RULE_IDS.sensitiveApp)
 
-    const shortcut = eventShortcut(event)
+    const shortcut = eventShortcut(event, context.heldModifiers)
     if (shortcut && this.shortcuts.has(shortcut)) record(RULE_IDS.dangerousShortcut)
 
     const windowText = [event.windowTitle, event.targetApp, event.rawCode]
@@ -467,7 +481,9 @@ export class PolicyEngine {
     if (hitRuleIds.includes(RULE_IDS.highRiskIntent)) askMatches.push(RULE_IDS.highRiskIntent)
 
     if (this.mode === 'strict') {
-      if (event.method === 'typeText' || event.method === 'paste') askMatches.push(RULE_IDS.strictTypeText)
+      if (event.method === 'typeText' || event.method === 'paste' || event.method === 'setValue') {
+        askMatches.push(RULE_IDS.strictTypeText)
+      }
       if (event.method === 'click' && event.useSystemInput === true) askMatches.push(RULE_IDS.strictSystemClick)
     }
     if (this.config.confirmBeforeSend && this.isSendKey(event)) askMatches.push(RULE_IDS.confirmBeforeSend)
@@ -551,6 +567,9 @@ export class PolicyEngine {
     this.totalEvaluations += 1
     if (this.mode !== 'audit') return decision
     if (decision.decision === 'ALLOW') return decision
+    if (this.config.auditModeKeepsHardDeny && decision.tier === 1 && decision.decision === 'DENY') {
+      return decision
+    }
     return {
       ...decision,
       decision: 'ALLOW',

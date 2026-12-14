@@ -113,9 +113,24 @@ interface PendingCall {
   busy?: DesktopBusyError
 }
 
+interface CachedApp {
+  displayName?: string
+  id?: string
+  identity?: string
+}
+
+interface CachedWindow {
+  title: string
+  appName?: string
+  isOnScreen?: boolean
+}
+
 interface SessionCache {
   apps: Map<string, string>
-  windows: Map<string, { title: string; appName?: string }>
+  knownApps: Map<string, CachedApp>
+  windows: Map<string, CachedWindow>
+  appWindows: Map<string, Set<string>>
+  appLastWindow: Map<string, string>
 }
 
 export interface GuardInstallOptions {
@@ -179,6 +194,58 @@ function boolResult(isError: boolean, error: DesktopBusyError): ToolResultLike {
 function isBusyResult(result: ToolResultLike): boolean {
   const code = result.error?.info?.code
   return code === 'ERR_DESKTOP_BUSY' || code === 'ERR_DESKTOP_TIMEOUT' || code === 'ERR_DESKTOP_RELEASED'
+}
+
+const POLICY_WRITE_ACTIONS = new Set([
+  'set_mode',
+  'allow_rule',
+  'revoke_rule',
+  'reset_session',
+])
+
+const APP_LEVEL_WINDOW_METHODS = new Set([
+  'activate',
+  'show',
+  'launchApp',
+  'click',
+  'drag',
+  'mouseMove',
+  'toggleMouse',
+  'scroll',
+  'invoke',
+  'performAction',
+  'setValue',
+  'selectText',
+  'typeText',
+  'paste',
+  'pressKey',
+  'sendKeyEvent',
+])
+
+function policyWriteReason(
+  action: string,
+  args: Record<string, unknown>,
+): { en: string; zh: string } {
+  const mode = typeof args.mode === 'string' ? args.mode : undefined
+  const ruleId = typeof args.ruleId === 'string' ? args.ruleId : undefined
+  if (action === 'set_mode' && mode === 'audit') {
+    return {
+      en: 'Approval required to switch dsh-cua-guard to audit mode: policy ASK gates are downgraded to logged allows. Sensitive-app and dangerous-shortcut hard denies remain active unless auditModeKeepsHardDeny is false [cua-guard-policy]',
+      zh: '需要审批：将 dsh-cua-guard 切换到 audit 模式会把大部分 ASK 审批降级为记录放行；敏感应用与高危快捷键硬拒绝默认仍有效，除非将 auditModeKeepsHardDeny 设为 false [cua-guard-policy]',
+    }
+  }
+  if (action === 'set_mode') {
+    return {
+      en: `Approval required to switch dsh-cua-guard mode to ${mode ?? 'unknown'} [cua-guard-policy]`,
+      zh: `需要审批：将 dsh-cua-guard 模式切换为 ${mode ?? '未知'} [cua-guard-policy]`,
+    }
+  }
+  const detail = ruleId ? `: ${ruleId}` : ''
+  const zhDetail = ruleId ? `：${ruleId}` : ''
+  return {
+    en: `Approval required to modify dsh-cua-guard session policy (${action}${detail}) [cua-guard-policy]`,
+    zh: `需要审批：修改 dsh-cua-guard 会话策略（${action}${zhDetail}）[cua-guard-policy]`,
+  }
 }
 
 function policyDisplayReason(decision: PolicyDecision): string {
@@ -289,7 +356,13 @@ export function installGuard(
   const cacheFor = (sessionId: string): SessionCache => {
     let cache = sessionCache.get(sessionId)
     if (!cache) {
-      cache = { apps: new Map(), windows: new Map() }
+      cache = {
+        apps: new Map(),
+        knownApps: new Map(),
+        windows: new Map(),
+        appWindows: new Map(),
+        appLastWindow: new Map(),
+      }
       sessionCache.set(sessionId, cache)
     }
     return cache
@@ -302,9 +375,39 @@ export function installGuard(
       let targetApp = event.targetApp
       let windowTitle = event.windowTitle
       const appHandle = typeof event.params.appHandle === 'string' ? event.params.appHandle : undefined
+      if (event.method === 'getApp' && typeof event.params.selector === 'string') {
+        const selector = event.params.selector
+        const known = cache.knownApps.get(selector)
+        if (known) {
+          targetApp = [...new Set([
+            selector,
+            known.displayName,
+            known.id,
+            known.identity,
+          ].filter((value): value is string => typeof value === 'string' && value.length > 0))].join(' ')
+        }
+      }
       if (!targetApp && appHandle) targetApp = cache.apps.get(appHandle)
       if (!windowTitle && event.windowId) windowTitle = cache.windows.get(event.windowId)?.title
       if (!targetApp && event.windowId) targetApp = cache.windows.get(event.windowId)?.appName
+      if (!windowTitle && appHandle && APP_LEVEL_WINDOW_METHODS.has(event.method)) {
+        const lastWindow = cache.appLastWindow.get(appHandle)
+        const lastTitle = lastWindow ? cache.windows.get(lastWindow)?.title : undefined
+        if (lastTitle) {
+          windowTitle = lastTitle
+        } else {
+          const ids = [...(cache.appWindows.get(appHandle) ?? [])]
+          if (ids.length === 1) {
+            windowTitle = cache.windows.get(ids[0]!)?.title
+          } else if (ids.length > 1) {
+            const titles = ids
+              .map(id => cache.windows.get(id))
+              .filter((win): win is CachedWindow => win !== undefined && win.isOnScreen !== false && win.title.length > 0)
+              .map(win => win.title)
+            if (titles.length > 0) windowTitle = [...new Set(titles)].join(' | ')
+          }
+        }
+      }
       return {
         ...event,
         ...(targetApp ? { targetApp } : {}),
@@ -346,27 +449,96 @@ export function installGuard(
     if (result.isError) return
     const sessionId = sessionIdOf(exec)
     const cache = cacheFor(sessionId)
-    const method = events[0]?.method
+    const event = events[0]
+    const method = event?.method
+    const eventAppHandle = typeof event?.params.appHandle === 'string' ? event.params.appHandle : undefined
     const value = result.value
-    const recordWindows = (windows: unknown): void => {
+    const indexApp = (item: unknown): void => {
+      if (!isRecord(item)) return
+      const displayName = typeof item.displayName === 'string'
+        ? item.displayName
+        : typeof item.name === 'string' ? item.name : undefined
+      const id = typeof item.id === 'string'
+        ? item.id
+        : typeof item.bundleId === 'string' ? item.bundleId : undefined
+      const identity = typeof item.identity === 'string' ? item.identity : undefined
+      if (!displayName && !id && !identity) return
+      const info: CachedApp = {
+        ...(displayName ? { displayName } : {}),
+        ...(id ? { id } : {}),
+        ...(identity ? { identity } : {}),
+      }
+      const keys = new Set<string>()
+      if (item.pid !== undefined && item.pid !== null) keys.add(String(item.pid))
+      for (const candidate of [item.id, item.bundleId, item.identity, item.displayName, item.name]) {
+        if (typeof candidate === 'string' && candidate.length > 0) keys.add(candidate)
+      }
+      for (const key of keys) cache.knownApps.set(key, info)
+    }
+    const recordWindows = (
+      windows: unknown,
+      appHandle?: string,
+      replaceAppWindows = false,
+    ): void => {
       if (!Array.isArray(windows)) return
+      const ids = new Set<string>()
       for (const item of windows) {
         if (!isRecord(item) || typeof item.windowId !== 'string') continue
+        ids.add(item.windowId)
         cache.windows.set(item.windowId, {
           title: typeof item.title === 'string' ? item.title : '',
           ...(typeof item.appName === 'string' ? { appName: item.appName } : {}),
+          ...(typeof item.isOnScreen === 'boolean' ? { isOnScreen: item.isOnScreen } : {}),
         })
       }
+      if (appHandle && replaceAppWindows) {
+        const previous = cache.appWindows.get(appHandle)
+        if (previous) {
+          for (const oldId of previous) {
+            if (!ids.has(oldId)) cache.windows.delete(oldId)
+          }
+        }
+        cache.appWindows.set(appHandle, ids)
+        let last = cache.appLastWindow.get(appHandle)
+        if (!last || !ids.has(last)) {
+          const onScreen = windows.find(item => isRecord(item) && item.isOnScreen === true && typeof item.windowId === 'string')
+          const picked = onScreen ?? windows.find(item => isRecord(item) && typeof item.windowId === 'string')
+          last = picked && isRecord(picked) && typeof picked.windowId === 'string' ? picked.windowId : undefined
+          if (last) cache.appLastWindow.set(appHandle, last)
+          else cache.appLastWindow.delete(appHandle)
+        }
+      }
+    }
+    if (method === 'listApps' || method === 'findApps') {
+      if (Array.isArray(value)) {
+        for (const item of value) indexApp(item)
+      }
+    }
+    if (method === 'getState' && isRecord(value) && Array.isArray(value.apps)) {
+      for (const item of value.apps) indexApp(item)
     }
     if (Array.isArray(value) && method === 'listWindows') {
-      recordWindows(value)
+      recordWindows(value, eventAppHandle, true)
       return
     }
     if (!isRecord(value)) return
     if (method === 'getApp' && typeof value.appHandle === 'string' && typeof value.name === 'string') {
       cache.apps.set(value.appHandle, value.name)
+      const info: CachedApp = {
+        displayName: value.name,
+        ...(typeof value.bundleId === 'string' ? { id: value.bundleId } : {}),
+      }
+      for (const key of [value.name, value.bundleId, value.appHandle]) {
+        if (typeof key === 'string' && key.length > 0) cache.knownApps.set(key, info)
+      }
     }
     if (Array.isArray(value.windows)) recordWindows(value.windows)
+    if (method === 'getState' && typeof value.appHandle === 'string' && typeof value.windowId === 'string') {
+      cache.appLastWindow.set(value.appHandle, value.windowId)
+    }
+    if (eventAppHandle && typeof event?.windowId === 'string') {
+      cache.appLastWindow.set(eventAppHandle, event.windowId)
+    }
   }
 
   const makeReleaseCallback = (sessionId: string) => {
@@ -419,8 +591,35 @@ export function installGuard(
     exec: ToolExecutionLike,
     next: () => Promise<{ kind: 'allow' }>,
   ): Promise<Record<string, unknown>> => {
-    // Iron rule: filter non-CUA tools before doing any work.
-    if (!isTargetCuaTool(exec.name, exec.arguments, branch)) return next()
+    // Iron rule: filter non-target tools before doing any work. The guard's
+    // own policy tool is the only non-CUA tool with an extra write gate.
+    if (!isTargetCuaTool(exec.name, exec.arguments, branch)) {
+      if (exec.name !== 'cua_guard_policy') return next()
+      try {
+        const args = isRecord(exec.arguments) ? exec.arguments : {}
+        const action = typeof args.action === 'string' ? args.action : 'status'
+        if (!POLICY_WRITE_ACTIONS.has(action)) return next()
+        const displayReason = policyWriteReason(action, args)
+        if (!interactive()) {
+          if (config.headlessAskFallback === 'deny') {
+            return {
+              kind: 'deny',
+              reason: displayReason.en,
+              info: { name: 'CuaGuardPolicy', code: 'CUA_GUARD_POLICY_CHANGE' },
+            }
+          }
+          return next()
+        }
+        return {
+          kind: 'ask',
+          reason: displayReason.en,
+          displayReason,
+        }
+      } catch (error) {
+        logWarn(`dsh-cua-guard policy pre-execute error: ${errorMessage(error)}`)
+        return next()
+      }
+    }
     try {
       const sessionId = sessionIdFor(exec)
       let events = extractEvents(exec)
@@ -445,6 +644,7 @@ export function installGuard(
       const policyContext: PolicyContext = {
         interactive: interactive(),
         transport: 'dsh',
+        heldModifiers: watchdog.getHeldModifiers(sessionId),
       }
       const decision = policy.evaluateAll(events, policyContext)
       pending.set(toolCallKey(exec), {
@@ -653,11 +853,37 @@ export function installGuard(
       } else if (action !== 'status') {
         throw new Error(`unknown action: ${action}`)
       }
+      if (POLICY_WRITE_ACTIONS.has(action)) {
+        const changedMode = typeof args.mode === 'string' ? args.mode : policy.getMode()
+        const changedRule = typeof args.ruleId === 'string' ? args.ruleId : undefined
+        const detail = changedRule ? ` (${changedRule})` : ''
+        const record: AuditRecord = {
+          timestamp: new Date().toISOString(),
+          sessionId,
+          ...(exec.agent ? { agentId: exec.agent.id } : {}),
+          toolName: 'cua_guard_policy',
+          method: action,
+          decision: 'ALLOWED',
+          ruleId: 'policy.change',
+          reason: action === 'set_mode'
+            ? `Guard mode changed to ${changedMode}`
+            : `Session policy changed: ${action}${detail}`,
+          sanitizedPayload: JSON.stringify({
+            action,
+            mode: policy.getMode(),
+            ...(changedRule ? { ruleId: changedRule } : {}),
+            changed,
+          }),
+          success: true,
+        }
+        await audit.append(record)
+      }
       return {
         ok: true,
         action,
         changed,
         mode: policy.getMode(),
+        auditModeKeepsHardDeny: config.auditModeKeepsHardDeny,
         stats: policy.getStats(sessionId),
         availableRules: availableRuleIds,
         allowlistableRules: allowlistableRuleIds,

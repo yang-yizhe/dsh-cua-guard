@@ -1,11 +1,12 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import {
   AuditLogger,
   extractScreenshotRefs,
+  redactUserHomePath,
   sanitize,
   sanitizeEventPayload,
 } from '../dist/audit.js'
@@ -51,6 +52,16 @@ test('sanitize masks typeText payloads with length and redacts credentials', () 
   }, config)
   assert.equal(hidden.params.text, '[REDACTED: 6 chars]')
   assert.match(hidden.params.nested.token, /REDACTED/)
+  const setValue = sanitize({
+    method: 'setValue',
+    params: { elementId: 'e1', value: 'my-secret-input' },
+  }, config)
+  assert.equal(setValue.params.value, '[REDACTED: 15 chars]')
+  const setValuePreserved = sanitize({
+    method: 'setValue',
+    params: { elementId: 'e1', value: 'hello' },
+  }, { redactAllTypedText: false, redactTypeText: false })
+  assert.equal(setValuePreserved.params.value, 'hello')
 
   const text = sanitize(
     'Authorization: Bearer abcdef123456; key=sk-abcdefghijklmnop; password=hunter2; sudo rm -rf /',
@@ -109,6 +120,37 @@ test('extractScreenshotRefs reuses native attachment references only', () => {
   assert.equal(refs[0], '/tmp/host/att-1.png')
   assert.ok(refs.includes('attachment:att-1'))
   assert.equal(refs.some(item => item.includes('base64data')), false)
+})
+
+test('home paths are redacted to ~ for durable screenshot references', () => {
+  const path = join(homedir(), '.dsh', 'attachments', 'x.png')
+  assert.equal(redactUserHomePath(path), '~/.dsh/attachments/x.png')
+  const refs = extractScreenshotRefs({
+    isError: false,
+    content: [{
+      type: 'image',
+      attachment: { attachmentId: 'att-home', mediaType: 'image/png', width: 1, height: 1, bytes: 1 },
+    }],
+  }, {
+    imageHostPath: () => path,
+  })
+  assert.equal(refs[0], '~/.dsh/attachments/x.png')
+})
+
+test('audit logger redacts screenshotRef home path', async () => {
+  const { dir, config } = tempConfig()
+  try {
+    const logger = new AuditLogger(config)
+    await logger.append(record({
+      screenshotRef: join(homedir(), '.dsh', 'attachments', 'x.png'),
+    }))
+    await logger.flush()
+    const raw = readFileSync(join(dir, 'audit-2026-01-02.jsonl'), 'utf8')
+    assert.equal(raw.includes(homedir()), false)
+    assert.match(raw, /"screenshotRef":"~\/\.dsh\/attachments\/x\.png"/)
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
 })
 
 test('JSONL logger appends, redacts, and reads limited or dated records', async () => {

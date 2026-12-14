@@ -13,6 +13,14 @@ export interface WatchdogOptions {
   onReleased?: (info: WatchdogReleasedInfo) => void | Promise<void>
 }
 
+const MODIFIER_KEYS = new Set([
+  'command', 'cmd', 'meta', '⌘',
+  'alt', 'option', '⌥',
+  'control', 'ctrl', '⌃',
+  'shift', '⇧',
+  'win', 'windows', 'super', 'fn',
+])
+
 function inputKey(event: CuaActionEvent): string | undefined {
   const direction = typeof event.params.direction === 'string' ? event.params.direction : undefined
   if (!direction) return undefined
@@ -108,6 +116,15 @@ export class InputWatchdog {
 
   getHeldInputs(sessionId: string): string[] {
     return [...(this.held.get(sessionId) ?? [])]
+  }
+
+  getHeldModifiers(sessionId: string): string[] {
+    const inputs = this.held.get(sessionId)
+    if (!inputs) return []
+    return [...inputs]
+      .filter(input => input.startsWith('key:'))
+      .map(input => input.slice('key:'.length))
+      .filter(key => MODIFIER_KEYS.has(key.toLowerCase()))
   }
 
   getActiveTimers(): string[] {

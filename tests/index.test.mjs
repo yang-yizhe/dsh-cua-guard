@@ -110,6 +110,15 @@ function successResult(value = {}) {
   return { isError: false, value, content: [] }
 }
 
+async function runCua(harness, callId, name, args, value = {}) {
+  const exec = cuaExec(callId, name, args)
+  const pre = await harness.invoke('tools/pre-execute', [exec], async () => ({ kind: 'allow' }))
+  if (pre.kind !== 'allow') return { exec, pre }
+  const result = await harness.invoke('tools/execute', [exec], async () => successResult(value))
+  await harness.invoke('tools/post-execute', [exec, result], async () => ({ kind: 'accept' }))
+  return { exec, pre, result }
+}
+
 function auditDir() {
   return mkdtempSync(join(tmpdir(), 'cua-guard-index-'))
 }
@@ -444,6 +453,7 @@ test('management tools inspect policy, allow rules, release, and generate a repo
     assert.equal(status.ok, true)
     assert.equal(status.mode, 'balanced')
     assert.ok(status.availableRules.includes(RULE_IDS.highRiskWindow))
+    assert.equal(status.auditModeKeepsHardDeny, true)
 
     const strict = await policyTool.execute({ action: 'set_mode', mode: 'strict' }, toolExec)
     assert.equal(strict.mode, 'strict')
@@ -488,6 +498,180 @@ test('management tools inspect policy, allow rules, release, and generate a repo
     assert.equal(harness.guard.mutex.getStatus().locks.length, 0)
     assert.deepEqual(harness.guard.watchdog.getActiveTimers(), [])
     assert.equal(harness.tools.size, 0)
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('cua_guard_policy writes require approval and status passes through', async () => {
+  const dir = auditDir()
+  try {
+    const harness = createHarness({ config: { auditDir: dir, headless: false } })
+    const statusExec = cuaExec('policy-status', 'cua_guard_policy', { action: 'status' })
+    let statusNext = 0
+    const status = await harness.invoke('tools/pre-execute', [statusExec], async () => {
+      statusNext += 1
+      return { kind: 'allow' }
+    })
+    assert.deepEqual(status, { kind: 'allow' })
+    assert.equal(statusNext, 1)
+
+    for (const [callId, args, pattern] of [
+      ['policy-mode', { action: 'set_mode', mode: 'audit' }, /audit mode/],
+      ['policy-allow', { action: 'allow_rule', ruleId: RULE_IDS.highRiskWindow }, /allow_rule/],
+    ]) {
+      const exec = cuaExec(callId, 'cua_guard_policy', args)
+      let nextCalls = 0
+      const decision = await harness.invoke('tools/pre-execute', [exec], async () => {
+        nextCalls += 1
+        return { kind: 'allow' }
+      })
+      assert.equal(decision.kind, 'ask')
+      assert.match(decision.reason, pattern)
+      assert.match(decision.displayReason.zh, /需要审批/)
+      assert.equal(nextCalls, 0)
+    }
+    await harness.guard.dispose()
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('cua_guard_policy writes fail closed in headless mode', async () => {
+  const dir = auditDir()
+  try {
+    const harness = createHarness({
+      config: { auditDir: dir, headless: true, headlessAskFallback: 'deny' },
+    })
+    const exec = cuaExec('policy-headless', 'cua_guard_policy', { action: 'allow_rule', ruleId: RULE_IDS.highRiskWindow })
+    let nextCalls = 0
+    const decision = await harness.invoke('tools/pre-execute', [exec], async () => {
+      nextCalls += 1
+      return { kind: 'allow' }
+    })
+    assert.equal(decision.kind, 'deny')
+    assert.equal(decision.info.code, 'CUA_GUARD_POLICY_CHANGE')
+    assert.equal(nextCalls, 0)
+    await harness.guard.dispose()
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('cua_guard_policy write changes are audited', async () => {
+  const dir = auditDir()
+  try {
+    const harness = createHarness({ config: { auditDir: dir } })
+    const toolExec = { callId: 'policy-audit', name: 'cua_guard_policy', arguments: {}, agent: { id: 's1' } }
+    await harness.tools.get('cua_guard_policy').execute({ action: 'set_mode', mode: 'strict' }, toolExec)
+    await harness.tools.get('cua_guard_policy').execute({
+      action: 'allow_rule',
+      ruleId: RULE_IDS.highRiskWindow,
+    }, toolExec)
+    await harness.guard.audit.flush()
+    const records = await harness.guard.audit.readRecords()
+    assert.equal(records.length, 2)
+    assert.equal(records[0].toolName, 'cua_guard_policy')
+    assert.equal(records[0].method, 'set_mode')
+    assert.equal(records[0].ruleId, 'policy.change')
+    assert.equal(records[1].method, 'allow_rule')
+    assert.equal(records[1].ruleId, 'policy.change')
+    await harness.guard.dispose()
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('listApps PID cache blocks getApp(pid) before native consent', async () => {
+  const dir = auditDir()
+  try {
+    const harness = createHarness({ config: { auditDir: dir } })
+    const listed = await runCua(
+      harness,
+      'pid-list',
+      'cua',
+      { method: 'listApps', params: {} },
+      [{ pid: 9999, id: 'com.1password.1password', displayName: '1Password', identity: '/Applications/1Password.app' }],
+    )
+    assert.equal(listed.pre.kind, 'allow')
+    const exec = cuaExec('pid-get', 'cua', { method: 'getApp', params: { selector: '9999' } })
+    const decision = await harness.invoke('tools/pre-execute', [exec], async () => ({ kind: 'allow' }))
+    assert.equal(decision.kind, 'deny')
+    assert.match(decision.reason, /sensitive application/i)
+    await harness.guard.dispose()
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('app-level calls inherit cached window title and refresh after listWindows', async () => {
+  const dir = auditDir()
+  try {
+    const harness = createHarness({ config: { auditDir: dir } })
+    await runCua(harness, 'title-app', 'cua', {
+      method: 'getApp',
+      params: { selector: 'com.apple.TextEdit' },
+    }, { appHandle: 'h1', name: '文本编辑' })
+    await runCua(harness, 'title-list', 'cua', {
+      method: 'listWindows',
+      params: { appHandle: 'h1' },
+    }, [{ windowId: 'w1', title: '订单支付 - 收银台', appName: '文本编辑', isOnScreen: true }])
+
+    const risky = cuaExec('title-type-risk', 'cua', {
+      method: 'typeText',
+      params: { appHandle: 'h1', text: '123456' },
+    })
+    const riskyDecision = await harness.invoke('tools/pre-execute', [risky], async () => ({ kind: 'allow' }))
+    assert.equal(riskyDecision.kind, 'ask')
+    assert.match(riskyDecision.reason, /high-risk window title/i)
+
+    await runCua(harness, 'title-list-normal', 'cua', {
+      method: 'listWindows',
+      params: { appHandle: 'h1' },
+    }, [{ windowId: 'w1', title: '首页', appName: '文本编辑', isOnScreen: true }])
+    const normal = cuaExec('title-type-normal', 'cua', {
+      method: 'typeText',
+      params: { appHandle: 'h1', text: '123456' },
+    })
+    let nextCalls = 0
+    const normalDecision = await harness.invoke('tools/pre-execute', [normal], async () => {
+      nextCalls += 1
+      return { kind: 'allow' }
+    })
+    assert.deepEqual(normalDecision, { kind: 'allow' })
+    assert.equal(nextCalls, 1)
+    await harness.guard.dispose()
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('held modifiers from the watchdog turn split key events into a dangerous shortcut', async () => {
+  const dir = auditDir()
+  try {
+    const harness = createHarness({ config: { auditDir: dir } })
+    const down = await runCua(harness, 'mod-down', 'cua', {
+      method: 'sendKeyEvent',
+      params: { key: 'command', direction: 'down', appHandle: 'h1' },
+    }, { dispatched: true })
+    assert.equal(down.pre.kind, 'allow')
+    assert.deepEqual(harness.guard.watchdog.getHeldModifiers('s1'), ['command'])
+
+    const press = cuaExec('mod-q', 'cua', {
+      method: 'pressKey',
+      params: { key: 'q', modifiers: [], appHandle: 'h1' },
+    })
+    const denied = await harness.invoke('tools/pre-execute', [press], async () => ({ kind: 'allow' }))
+    assert.equal(denied.kind, 'deny')
+    assert.match(denied.reason, /dangerous-shortcut/)
+
+    const up = await runCua(harness, 'mod-up', 'cua', {
+      method: 'sendKeyEvent',
+      params: { key: 'command', direction: 'up', appHandle: 'h1' },
+    }, { dispatched: true })
+    assert.equal(up.pre.kind, 'allow')
+    assert.deepEqual(harness.guard.watchdog.getHeldModifiers('s1'), [])
+    await harness.guard.dispose()
   } finally {
     rmSync(dir, { recursive: true, force: true })
   }

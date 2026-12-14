@@ -35,6 +35,12 @@ export interface GuardConfig {
   redactTypeText: boolean
   /** Mask all typeText/paste payloads, not only credential-looking ones. */
   redactAllTypedText: boolean
+  /**
+   * In audit mode, still enforce Tier 1 hard deny rules (sensitive apps and
+   * dangerous shortcuts). Default true so audit mode cannot disable the hard
+   * safety floor.
+   */
+  auditModeKeepsHardDeny: boolean
   /** Built-in process/application deny list, merged additively with user rules. */
   sensitiveApps: string[]
   /** Built-in physical shortcut deny list, merged additively with user rules. */
@@ -88,6 +94,8 @@ export interface PolicyContext {
   headless?: boolean
   /** Optional transport hint used for diagnostics. */
   transport?: string
+  /** Modifier keys currently held down by this session. */
+  heldModifiers?: readonly string[]
 }
 
 export interface PolicyDecision {

@@ -118,3 +118,16 @@ test('release failures are reported to the audit callback', async () => {
   assert.match(events[0].error.message, /release failed/)
   assert.deepEqual(watchdog.getHeldInputs('s1'), [])
 })
+
+test('getHeldModifiers exposes held modifier keys only', () => {
+  const watchdog = new InputWatchdog({ idleMs: 1000 })
+  watchdog.onCallSuccess('s1', [
+    keyEvent('command', 'down'),
+    keyEvent('q', 'down'),
+    mouseEvent('left', 'down'),
+  ], () => {})
+  assert.deepEqual(watchdog.getHeldModifiers('s1'), ['command'])
+  watchdog.onCallSuccess('s1', [keyEvent('command', 'up')], () => {})
+  assert.deepEqual(watchdog.getHeldModifiers('s1'), [])
+  watchdog.clearAll()
+})

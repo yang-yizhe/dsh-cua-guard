@@ -147,19 +147,16 @@ export class DesktopMutex {
     if (level === 'NONE') return ticket
 
     const normalizedKey = ticket.key
-    const hasPending = this.waiters.some(waiter => waiter.sessionId === sessionId)
-    if (hasPending) {
-      return this.enqueue(level, normalizedKey, sessionId, timeoutMs)
-    }
-
     const holders = this.conflictingHolders(level, normalizedKey)
-    if (holders.length === 0) {
-      this.install(ticket)
-      return ticket
-    }
     const other = holders.find(holder => holder.sessionId !== sessionId)
     if (other) {
       throw this.busyError(sessionId, level, normalizedKey, other)
+    }
+    const conflictingWaiter = this.waiters.some(waiter => waiter.sessionId === sessionId
+      && this.requestsConflict(level, normalizedKey, waiter.level, waiter.key))
+    if (holders.length === 0 && !conflictingWaiter) {
+      this.install(ticket)
+      return ticket
     }
     return this.enqueue(level, normalizedKey, sessionId, timeoutMs)
   }
@@ -256,7 +253,10 @@ export class DesktopMutex {
       if (Number.isFinite(timeoutMs) && timeoutMs > 0) {
         waiter.timer = setTimeout(() => {
           const index = this.waiters.indexOf(waiter)
-          if (index >= 0) this.waiters.splice(index, 1)
+          if (index >= 0) {
+            this.waiters.splice(index, 1)
+            this.drain()
+          }
           const holder = this.conflictingHolders(level, key)[0]
           reject(new DesktopTimeoutError(
             `ERR_DESKTOP_TIMEOUT: timed out after ${timeoutMs}ms waiting for desktop lock ${key}`,
@@ -278,10 +278,11 @@ export class DesktopMutex {
     let index = 0
     while (index < this.waiters.length) {
       const waiter = this.waiters[index]!
-      const earlierSameSession = this.waiters
+      const earlierConflict = this.waiters
         .slice(0, index)
-        .some(other => other.sessionId === waiter.sessionId)
-      if (!earlierSameSession && this.conflictingHolders(waiter.level, waiter.key).length === 0) {
+        .some(other => other.sessionId === waiter.sessionId
+          && this.requestsConflict(waiter.level, waiter.key, other.level, other.key))
+      if (!earlierConflict && this.conflictingHolders(waiter.level, waiter.key).length === 0) {
         this.waiters.splice(index, 1)
         if (waiter.timer) clearTimeout(waiter.timer)
         const ticket: LockTicket = {
@@ -299,6 +300,16 @@ export class DesktopMutex {
         index += 1
       }
     }
+  }
+
+  private requestsConflict(
+    leftLevel: LockLevel,
+    leftKey: string,
+    rightLevel: LockLevel,
+    rightKey: string,
+  ): boolean {
+    if (leftLevel === 'GLOBAL' || rightLevel === 'GLOBAL') return true
+    return leftLevel === 'WINDOW' && rightLevel === 'WINDOW' && leftKey === rightKey
   }
 
   private busyError(

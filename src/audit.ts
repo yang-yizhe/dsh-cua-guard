@@ -73,15 +73,21 @@ export function sanitize<T>(data: T, config: RedactionConfig): T {
           : typedTextMask(item, config)
         continue
       }
+      if (
+        key === 'value'
+        && typeof item === 'string'
+        && nextMethod === 'setValue'
+      ) {
+        output[key] = /^\[REDACTED(?:: \d+ chars)?\]$/.test(item)
+          ? item
+          : typedTextMask(item, config)
+        continue
+      }
       output[key] = visit(item, nextMethod)
     }
     return output
   }
   return visit(data, undefined) as T
-}
-
-export function sanitizeText(text: string, config: RedactionConfig): string {
-  return redactSecrets(text)
 }
 
 export function sanitizeEvent(
@@ -145,7 +151,8 @@ export function extractScreenshotRefs(
     if (attachment === null || typeof attachment !== 'object') return
     const ref = attachment as Record<string, unknown>
     try {
-      add(attachments?.imageHostPath?.(ref))
+      const hostPath = attachments?.imageHostPath?.(ref)
+      if (hostPath) add(redactUserHomePath(hostPath))
     } catch {
       // Fall back to the durable attachment id below.
     }
@@ -175,6 +182,14 @@ export function expandUserPath(input: string): string {
   if (input === '~') return homedir()
   if (input.startsWith('~/') || input.startsWith('~\\')) return join(homedir(), input.slice(2))
   return resolve(input)
+}
+
+/** Replace the current user's home directory prefix with `~` for durable output. */
+export function redactUserHomePath(value: string): string {
+  const home = homedir().replace(/[\\/]+$/, '')
+  if (!home) return value
+  const escaped = home.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+  return value.replace(new RegExp(`${escaped}(?=[\\\\/]|$)`, 'g'), '~')
 }
 
 export function resolveAuditDir(config: Pick<GuardConfig, 'auditDir'>): string {
@@ -221,6 +236,7 @@ export class AuditLogger {
       ...(record.targetApp ? { targetApp: redactSecrets(record.targetApp) } : {}),
       ...(record.windowTitle ? { windowTitle: redactSecrets(record.windowTitle) } : {}),
       ...(record.reason ? { reason: redactSecrets(record.reason) } : {}),
+      ...(record.screenshotRef ? { screenshotRef: redactUserHomePath(record.screenshotRef) } : {}),
       sanitizedPayload: sanitizePayloadString(record.sanitizedPayload, this.config),
     }
     const timestamp = Number.isNaN(Date.parse(record.timestamp)) ? new Date() : new Date(record.timestamp)

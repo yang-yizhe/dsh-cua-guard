@@ -30,6 +30,12 @@ rules, desktop locking, held-input cleanup, and a redacted audit trail.
 - When the user asks to continue after reviewing the risk, use
   `cua_guard_policy` only as they direct; do not grant your own session-wide
   allowlist silently.
+- Changing guard policy through `cua_guard_policy` (`set_mode`, `allow_rule`,
+  `revoke_rule`, `reset_session`) requires a separate human approval. Never
+  ask the user to switch to `audit` mode or approve a rule just to get around
+  a blocked action. Audit mode still keeps the sensitive-app and
+  dangerous-shortcut hard deny by default; only the remaining `ASK` rules are
+  downgraded to logged allows.
 
 ## Desktop busy or timeout
 
@@ -52,6 +58,7 @@ rules, desktop locking, held-input cleanup, and a redacted audit trail.
   conversation itself is still visible to the user.
 - The three management tools are:
   - `cua_guard_policy`: inspect mode and rule statistics; change mode or
-    session allowlist when the user explicitly asks.
+    session allowlist when the user explicitly asks. Its write actions require
+    human approval and are recorded as `policy.change` audit records.
   - `cua_guard_release`: emergency release of all desktop locks and held input.
   - `cua_guard_report`: generate the local HTML audit timeline.

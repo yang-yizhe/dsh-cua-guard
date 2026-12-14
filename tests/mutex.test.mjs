@@ -139,3 +139,27 @@ test('forceReleaseAll clears locks and rejects waiters with ERR_DESKTOP_RELEASED
   assert.equal(fresh.sessionId, 'B')
   mutex.release(fresh)
 })
+
+test('same-session waiters do not bypass cross-session busy or block an unrelated free window', async () => {
+  const mutex = new DesktopMutex()
+  const aW1 = await mutex.acquire('WINDOW', 'window:w1', 'A', 1000)
+  const bW2 = await mutex.acquire('WINDOW', 'window:w2', 'B', 1000)
+  const waitingW1 = mutex.acquire('WINDOW', 'window:w1', 'A', 1000)
+  await Promise.resolve()
+  assert.equal(mutex.getStatus().waiting.length, 1)
+  await assert.rejects(
+    mutex.acquire('WINDOW', 'window:w2', 'A', 1000),
+    error => error.code === 'ERR_DESKTOP_BUSY',
+  )
+  const freeW3 = await mutex.acquire('WINDOW', 'window:w3', 'A', 1000)
+  assert.equal(freeW3.level, 'WINDOW')
+  assert.equal(freeW3.key, 'window:w3')
+  mutex.release(aW1)
+  const waitedW1 = await waitingW1
+  assert.equal(waitedW1.key, 'window:w1')
+  mutex.release(freeW3)
+  mutex.release(waitedW1)
+  mutex.release(bW2)
+  assert.equal(mutex.getStatus().locks.length, 0)
+  assert.equal(mutex.getStatus().waiting.length, 0)
+})

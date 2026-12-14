@@ -1,6 +1,22 @@
-import ts from 'typescript'
+import { createRequire } from 'node:module'
+import type * as Ts from 'typescript'
 import { DETECTED_BRANCH, resolveAdapterBranch } from './probe.js'
 import type { AdapterBranch, CuaActionEvent, GuardConfig } from './types.js'
+
+type TsModule = typeof Ts
+
+let cachedTs: TsModule | null | undefined
+
+function loadTypeScript(): TsModule | undefined {
+  if (cachedTs !== undefined) return cachedTs ?? undefined
+  try {
+    const require = createRequire(import.meta.url)
+    cachedTs = require('typescript') as TsModule
+  } catch {
+    cachedTs = null
+  }
+  return cachedTs ?? undefined
+}
 
 export interface AdapterContext {
   sessionId?: string
@@ -118,7 +134,8 @@ function isDynamicValue(value: unknown): value is DynamicValue {
   return value === DYNAMIC || (isRecord(value) && value.dynamic === true && Object.keys(value).length === 1)
 }
 
-function unwrapExpression(node: ts.Expression): ts.Expression {
+function unwrapExpression(node: Ts.Expression): Ts.Expression {
+  const ts = loadTypeScript()!
   let current = node
   while (
     ts.isParenthesizedExpression(current)
@@ -132,7 +149,8 @@ function unwrapExpression(node: ts.Expression): ts.Expression {
   return current
 }
 
-function propertyName(name: ts.PropertyName): string | undefined {
+function propertyName(name: Ts.PropertyName): string | undefined {
+  const ts = loadTypeScript()!
   if (ts.isIdentifier(name) || ts.isStringLiteral(name) || ts.isNumericLiteral(name)) return name.text
   if (ts.isComputedPropertyName(name)) {
     const value = staticValue(name.expression)
@@ -141,7 +159,8 @@ function propertyName(name: ts.PropertyName): string | undefined {
   return undefined
 }
 
-function staticValue(input: ts.Expression): unknown {
+function staticValue(input: Ts.Expression): unknown {
+  const ts = loadTypeScript()!
   const node = unwrapExpression(input)
   if (ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node)) return node.text
   if (ts.isNumericLiteral(node)) return Number(node.text)
@@ -192,7 +211,8 @@ function plainObject(value: unknown): Record<string, unknown> | undefined {
   return value
 }
 
-function callMethodName(node: ts.CallExpression): { name?: string; rawMethodCall: boolean } {
+function callMethodName(node: Ts.CallExpression): { name?: string; rawMethodCall: boolean } {
+  const ts = loadTypeScript()!
   const expression = unwrapExpression(node.expression)
   if (ts.isPropertyAccessExpression(expression)) {
     const name = expression.name.text
@@ -213,14 +233,15 @@ interface BindingInfo {
   windowId?: string
 }
 
-function collectBindings(sourceFile: ts.SourceFile): {
+function collectBindings(sourceFile: Ts.SourceFile): {
   apps: Map<string, string | undefined>
   windows: Map<string, BindingInfo>
 } {
+  const ts = loadTypeScript()!
   const apps = new Map<string, string | undefined>()
   const windows = new Map<string, BindingInfo>()
 
-  const visit = (node: ts.Node): void => {
+  const visit = (node: Ts.Node): void => {
     if (ts.isVariableDeclaration(node) && ts.isIdentifier(node.name) && node.initializer) {
       const initializer = unwrapExpression(node.initializer)
       if (ts.isCallExpression(initializer)) {
@@ -254,9 +275,10 @@ function collectBindings(sourceFile: ts.SourceFile): {
 }
 
 function receiverBinding(
-  expression: ts.Expression,
+  expression: Ts.Expression,
   bindings: ReturnType<typeof collectBindings>,
 ): BindingInfo {
+  const ts = loadTypeScript()!
   const receiver = ts.isPropertyAccessExpression(expression) || ts.isElementAccessExpression(expression)
     ? expression.expression
     : undefined
@@ -276,7 +298,7 @@ function receiverBinding(
 }
 
 function objectArgument(
-  node: ts.CallExpression,
+  node: Ts.CallExpression,
   index: number,
 ): { params: Record<string, unknown>; dynamic: boolean } {
   const argument = node.arguments[index]
@@ -300,6 +322,21 @@ function assignParam(
   if (value !== undefined) params[key] = value
 }
 
+function dynamicCodeEvent(code: string, context: AdapterContext): CuaActionEvent {
+  return {
+    sessionId: context.sessionId ?? 'unknown',
+    ...(context.agentId ? { agentId: context.agentId } : {}),
+    toolName: 'cua_run_code',
+    method: 'unknown',
+    ...(context.targetApp ? { targetApp: context.targetApp } : {}),
+    ...(context.windowTitle ? { windowTitle: context.windowTitle } : {}),
+    params: {},
+    rawCode: code,
+    isDynamic: true,
+    ...(context.callId ? { callId: context.callId } : {}),
+  }
+}
+
 /**
  * Convert a supported TypeScript/JavaScript program into branch B events.
  * Only literal arguments are extracted; anything else is flagged `isDynamic`.
@@ -307,27 +344,18 @@ function assignParam(
 function extractFromCode(code: string, context: AdapterContext): CuaActionEvent[] {
   const sessionId = context.sessionId ?? 'unknown'
   const events: CuaActionEvent[] = []
-  let sourceFile: ts.SourceFile
+  const ts = loadTypeScript()
+  if (!ts) return [dynamicCodeEvent(code, context)]
+  let sourceFile: Ts.SourceFile
   try {
     const wrapper = `async function __dshCuaGuardProgram() {\n${code}\n}\n`
     sourceFile = ts.createSourceFile('cua-run-code.ts', wrapper, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS)
   } catch {
-    return [{
-      sessionId,
-      ...(context.agentId ? { agentId: context.agentId } : {}),
-      toolName: 'cua_run_code',
-      method: 'unknown',
-      ...(context.targetApp ? { targetApp: context.targetApp } : {}),
-      ...(context.windowTitle ? { windowTitle: context.windowTitle } : {}),
-      params: {},
-      rawCode: code,
-      isDynamic: true,
-      ...(context.callId ? { callId: context.callId } : {}),
-    }]
+    return [dynamicCodeEvent(code, context)]
   }
 
   const bindings = collectBindings(sourceFile)
-  const visit = (node: ts.Node): void => {
+  const visit = (node: Ts.Node): void => {
     if (ts.isCallExpression(node)) {
       const { name, rawMethodCall } = callMethodName(node)
       if (rawMethodCall) {
@@ -388,7 +416,7 @@ function extractFromCode(code: string, context: AdapterContext): CuaActionEvent[
 }
 
 function extractObjectCall(
-  node: ts.CallExpression,
+  node: Ts.CallExpression,
   sourceMethod: string,
   mappedMethod: string,
   context: AdapterContext,
@@ -396,6 +424,7 @@ function extractObjectCall(
   code: string,
   events: CuaActionEvent[],
 ): void {
+  const ts = loadTypeScript()!
   const receiver = receiverBinding(node.expression, bindings)
   const params: Record<string, unknown> = {}
   const dynamic = { value: false }
@@ -435,8 +464,8 @@ function extractObjectCall(
       if (
         sourceMethod === 'getState'
         && ts.isPropertyAccessExpression(unwrapExpression(node.expression))
-        && ts.isIdentifier(unwrapExpression((unwrapExpression(node.expression) as ts.PropertyAccessExpression).expression))
-        && (unwrapExpression((unwrapExpression(node.expression) as ts.PropertyAccessExpression).expression) as ts.Identifier).text === 'cua'
+        && ts.isIdentifier(unwrapExpression((unwrapExpression(node.expression) as Ts.PropertyAccessExpression).expression))
+        && (unwrapExpression((unwrapExpression(node.expression) as Ts.PropertyAccessExpression).expression) as Ts.Identifier).text === 'cua'
       ) {
         // Top-level cua.getState() is the discovery helper, not a native state read.
       } else {
@@ -582,11 +611,7 @@ export function extractCuaEvents(
   const code = codeFromArgs(args)
   if (!code) return []
   const events = extractFromCode(code, { ...context, branch })
-  // Preserve the outer tool name for audit attribution when the AST is empty.
-  return events.map(event => ({
-    ...event,
-    toolName: toolName === 'cua_run_code' || toolName === 'run_code' ? event.toolName : event.toolName,
-  }))
+  return events
 }
 
 export function adapterSummary(toolName: string, args: unknown, context: AdapterContext = {}): string {
