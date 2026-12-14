@@ -32,6 +32,7 @@
     "icon.svg",
     "SKILL.md",
     "README.md",
+    "README.zh.md",
     "LICENSE"
   ],
   "engines": {
