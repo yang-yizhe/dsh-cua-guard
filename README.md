@@ -6,6 +6,8 @@
 
 > 适配基准：DeepSeek Harness `0.3.0-rc.2`（Cordis 运行时 + 原生 `@deepseek-ai/dsh-cua`）。  
 > 插件版本：`0.1.0`
+>
+> GitHub：[yang-yizhe/dsh-cua-guard](https://github.com/yang-yizhe/dsh-cua-guard) · Release：[v0.1.0](https://github.com/yang-yizhe/dsh-cua-guard/releases/tag/v0.1.0)
 
 > 演示 GIF 由本会话的真实 DSH 验收记录与插件实际生成的 HTML 报告渲染合成，不是屏幕录像；原始脱敏记录、报告和逐项验收结论见 [docs/ACCEPTANCE.md](docs/ACCEPTANCE.md)。
 

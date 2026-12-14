@@ -53,4 +53,8 @@ inspect(guardProbeApps.length)          // 8，无 ReferenceError
 
 ## 外部发布
 
-- 当前工作目录初始不是 Git 仓库，且没有配置 Git remote/凭据；GitHub 推送与 `deepseek-ai/deepseek-harness` Discussions 发帖未执行，作为外部阻塞记录。本地 Git 提交与 `v0.1.0` 标签可由后续步骤完成。
+- 仓库：[github.com/yang-yizhe/dsh-cua-guard](https://github.com/yang-yizhe/dsh-cua-guard)
+- Release：`v0.1.0`，https://github.com/yang-yizhe/dsh-cua-guard/releases/tag/v0.1.0
+- Topics：`dsh-plugin`、`deepseek-harness`、`computer-use`、`ai-safety`
+- 社区发帖：`deepseek-ai/deepseek-harness` Discussions → Show Your Plugins!，#15638，https://github.com/deepseek-ai/deepseek-harness/discussions/15638
+- 本地 Git 仓库、`main` 分支与 `v0.1.0` tag 均已创建并推送。
