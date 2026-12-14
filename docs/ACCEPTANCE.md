@@ -65,6 +65,7 @@ inspect(guardProbeApps.length)          // 8，无 ReferenceError
 - **剧本 C（真实桌面）**：在 Terminal 上执行 `sendKeyEvent('shift','down')` 成功后等待；演示配置 5 秒后审计出现 `WATCHDOG_RELEASE, ruleId=watchdog.idle, reason="Released held inputs after 5000ms idle: key:shift"`，DSH 提示确认输入已释放。默认 15 秒的真实复位仍保留在首轮验收中。
 - **审计报告**：从上述真实演示审计记录中按验收展示需要选取 8 条（`blocked=1, approvals=1, watchdog=1`），把 `sessionId`/`agentId` 匿名为 `session-demo`、窗口标题中的本机用户名移除、截图改指向脱敏后的 Terminal 裁剪图；报告保存在 [demo-report-2026-12-15.html](acceptance/demo-report-2026-12-15.html)，选取的脱敏记录在 [demo-records-2026-12-15.jsonl](acceptance/demo-records-2026-12-15.jsonl)，预览图在 [demo-report-preview.png](acceptance/demo-report-preview.png)。报告为单文件自包含，无外部请求。
 - **演示素材**：`assets/demo-comparison.mp4`（15 秒、1280×720）与 `assets/demo.gif`（15 秒、960×540、12fps、526KB）由真实 Terminal 操作录屏、真实 DSH 审批卡片截图、真实 Terminal 窗口截图与真实审计报告截图合成；**不是单次连续屏幕录像，也未伪造审批界面**。视频只保留脱敏/裁剪后的窗口局部，未包含 DSH 会话正文或桌面隐私文件。
+- 本轮主视频聚焦剧本 A，并在同一素材/报告中带入 `1Password` 硬拒绝与 5 秒看门狗复位；没有为剧本 B、C 另行制作独立分屏视频。B 的双会话锁竞争证据沿用首轮 `v0.1` 的真实验收与既有审计记录，`v0.2` 的互斥边界改动由新增自动化测试覆盖；C 的 5 秒看门狗为 `v0.2` 真实复测。
 - 以下 v0.2.0 新增安全项由单元/集成测试覆盖，本轮未逐项在真实桌面触发：策略工具写操作的二次审批与审计、held-modifiers 与 `sendKeyEvent` 组合拆招、敏感应用 PID/Bundle ID 缓存、app 级窗口标题继承/刷新、`setValue` 脱敏与 strict 模式、`auditModeKeepsHardDeny`。相关测试全部通过。
 - 验收后清理：临时 CUA/演示配置 bundle 已移除，CUA 回到关闭；测试 Terminal/Finder 窗口与临时文件已关闭/删除，其中包含个人桌面内容的临时截屏和录屏已删除，未写入仓库。
 
