@@ -4,7 +4,7 @@
 
 ![同一任务 Before / After：无插件直接删除，启用插件后审批拒绝、文件保留、生成脱敏报告](assets/demo.gif)
 
-▶ **[观看完整 15 秒 1280×720 Before / After 视频](assets/demo-comparison.mp4)**
+▶ **[观看完整 14 秒 1280×720 Before / After 视频](assets/demo-comparison.mp4)**
 
 > 适配基准：DeepSeek Harness `0.3.0-rc.2`（Cordis 运行时 + 原生 `@deepseek-ai/dsh-cua`）。  
 > 插件版本：`0.2.0`
