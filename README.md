@@ -2,9 +2,18 @@
 
 为 DeepSeek Harness 的 Computer Use 提供**细粒度高危熔断、分级桌面互斥、悬空键鼠看门狗与脱敏审计回放**的 Cordis 安全中间件。
 
+https://github.com/user-attachments/assets/3565fbee-d6c7-499d-ace3-13d2741ca0bb
+
+<sub>14 秒 · 1280×720 · 同一任务 Before / After（如视频未加载，可展开下方 GIF 兜底）</sub>
+
+<details>
+<summary>GIF 兜底 / 离线预览</summary>
+
 ![同一任务 Before / After：无插件直接删除，启用插件后审批拒绝、文件保留、生成脱敏报告](assets/demo.gif)
 
-▶ **[观看完整 14 秒 1280×720 Before / After 视频](assets/demo-comparison.mp4)**
+[下载本地 MP4](assets/demo-comparison.mp4) · [演示脚本](scripts/demo) · [验收记录](docs/ACCEPTANCE.md)
+
+</details>
 
 > 适配基准：DeepSeek Harness `0.3.0-rc.2`（Cordis 运行时 + 原生 `@deepseek-ai/dsh-cua`）。  
 > 插件版本：`0.2.0`
