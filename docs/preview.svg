@@ -1,0 +1,57 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="640" height="300" viewBox="0 0 640 300">
+  <defs>
+    <linearGradient id="cuaGuardPreviewShield" x1="88" y1="64" x2="188" y2="236" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#60a5fa"/>
+      <stop offset="1" stop-color="#2563eb"/>
+    </linearGradient>
+    <linearGradient id="cuaGuardPreviewPanel" x1="240" y1="58" x2="600" y2="254" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#172033"/>
+      <stop offset="1" stop-color="#0f172a"/>
+    </linearGradient>
+  </defs>
+  <rect width="640" height="300" rx="20" fill="#0b1220"/>
+  <circle cx="60" cy="40" r="90" fill="#1e3a8a" opacity="0.28"/>
+  <circle cx="600" cy="270" r="110" fill="#0f766e" opacity="0.18"/>
+
+  <g transform="translate(70 48)">
+    <path d="M58 4 106 21v37c0 32-19 53-48 67-29-14-48-35-48-67V21L58 4Z" fill="url(#cuaGuardPreviewShield)"/>
+    <path d="M58 17 94 30v28c0 23-13 38-36 50-23-12-36-27-36-50V30l36-13Z" fill="none" stroke="#bfdbfe" stroke-width="2"/>
+    <rect x="39" y="61" width="38" height="28" rx="6" fill="#ffffff"/>
+    <path d="M47 61V51a11 11 0 0 1 22 0v10" fill="none" stroke="#ffffff" stroke-width="7" stroke-linecap="round"/>
+    <circle cx="58" cy="73" r="4.5" fill="#1d4ed8"/>
+    <path d="M58 75.5v6" stroke="#1d4ed8" stroke-width="4" stroke-linecap="round"/>
+    <path d="M22 128h72" stroke="#93c5fd" stroke-width="4" stroke-linecap="round" opacity="0.65"/>
+    <path d="M34 143h48" stroke="#93c5fd" stroke-width="4" stroke-linecap="round" opacity="0.4"/>
+  </g>
+
+  <g>
+    <rect x="240" y="50" width="356" height="210" rx="18" fill="url(#cuaGuardPreviewPanel)" stroke="#334155" stroke-width="1.5"/>
+    <rect x="262" y="72" width="72" height="22" rx="11" fill="#7f1d1d"/>
+    <circle cx="276" cy="83" r="4" fill="#fca5a5"/>
+    <rect x="287" y="78" width="34" height="10" rx="5" fill="#fecaca" opacity="0.85"/>
+    <rect x="346" y="78" width="92" height="10" rx="5" fill="#64748b"/>
+    <rect x="262" y="107" width="305" height="35" rx="9" fill="#111c31" stroke="#24324b"/>
+    <rect x="274" y="118" width="12" height="12" rx="3" fill="#22c55e"/>
+    <rect x="295" y="121" width="118" height="7" rx="3.5" fill="#94a3b8"/>
+    <rect x="423" y="121" width="62" height="7" rx="3.5" fill="#475569"/>
+    <rect x="505" y="116" width="48" height="17" rx="8.5" fill="#14532d"/>
+
+    <rect x="262" y="153" width="305" height="35" rx="9" fill="#111c31" stroke="#24324b"/>
+    <rect x="274" y="164" width="12" height="12" rx="3" fill="#f59e0b"/>
+    <rect x="295" y="167" width="142" height="7" rx="3.5" fill="#94a3b8"/>
+    <rect x="447" y="167" width="38" height="7" rx="3.5" fill="#475569"/>
+    <rect x="505" y="162" width="48" height="17" rx="8.5" fill="#78350f"/>
+
+    <rect x="262" y="199" width="305" height="35" rx="9" fill="#111c31" stroke="#24324b"/>
+    <rect x="274" y="210" width="12" height="12" rx="3" fill="#3b82f6"/>
+    <rect x="295" y="213" width="98" height="7" rx="3.5" fill="#94a3b8"/>
+    <rect x="404" y="213" width="76" height="7" rx="3.5" fill="#475569"/>
+    <rect x="505" y="208" width="48" height="17" rx="8.5" fill="#1e3a8a"/>
+  </g>
+
+  <g transform="translate(456 224)">
+    <rect width="132" height="72" rx="12" fill="#0f172a" stroke="#334155" stroke-width="1.5"/>
+    <rect x="12" y="12" width="108" height="48" rx="8" fill="#111c31"/>
+    <path d="M24 45l12-13 10 9 12-17 13 12 9-8 12 15" fill="none" stroke="#38bdf8" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+  </g>
+</svg>

@@ -1,0 +1,318 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>dsh-cua-guard audit timeline</title>
+<style>
+:root {
+  color-scheme: light dark;
+  --bg: #f5f7fb;
+  --panel: #ffffff;
+  --text: #172033;
+  --muted: #5b6478;
+  --border: #dde3ee;
+  --green-bg: #e6f6ed;
+  --green-fg: #17683c;
+  --red-bg: #fdeaea;
+  --red-fg: #9b2424;
+  --yellow-bg: #fff3d6;
+  --yellow-fg: #875a00;
+  --blue-bg: #e9f0ff;
+  --blue-fg: #254b9c;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #101521;
+    --panel: #171f2e;
+    --text: #e7edf9;
+    --muted: #a4b0c7;
+    --border: #2a3549;
+    --green-bg: #123126;
+    --green-fg: #9be7bd;
+    --red-bg: #3a1b1e;
+    --red-fg: #ffb0b0;
+    --yellow-bg: #3a2d12;
+    --yellow-fg: #ffd98a;
+    --blue-bg: #1c2b4d;
+    --blue-fg: #b8ccff;
+  }
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--text); font: 14px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
+main { max-width: 1060px; margin: 0 auto; padding: 28px 20px 48px; }
+header h1 { margin: 0 0 4px; font-size: 24px; letter-spacing: -0.01em; }
+header p { margin: 0; color: var(--muted); }
+.stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin: 22px 0; }
+.stat { background: var(--panel); border: 1px solid var(--border); border-radius: 12px; padding: 14px 16px; }
+.stat .label { color: var(--muted); font-size: 12px; text-transform: uppercase; letter-spacing: .04em; }
+.stat .value { font-size: 28px; font-weight: 700; margin-top: 4px; }
+.filters { display: flex; flex-wrap: wrap; gap: 10px; align-items: end; background: var(--panel); border: 1px solid var(--border); border-radius: 12px; padding: 12px 14px; margin-bottom: 16px; }
+.filters label { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--muted); }
+.filters select { min-width: 160px; padding: 7px 9px; border: 1px solid var(--border); border-radius: 8px; background: var(--bg); color: var(--text); font: inherit; }
+.filters .visible { margin-left: auto; color: var(--muted); font-size: 12px; }
+.timeline { display: grid; gap: 12px; }
+.record { background: var(--panel); border: 1px solid var(--border); border-radius: 12px; padding: 14px 16px; }
+.record[hidden] { display: none; }
+.record-head { display: flex; justify-content: space-between; gap: 12px; align-items: baseline; flex-wrap: wrap; }
+.record-title { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.record time { color: var(--muted); font-size: 12px; white-space: nowrap; }
+.badge { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 12px; font-weight: 600; }
+.badge.allowed { background: var(--green-bg); color: var(--green-fg); }
+.badge.blocked { background: var(--red-bg); color: var(--red-fg); }
+.badge.ask { background: var(--yellow-bg); color: var(--yellow-fg); }
+.badge.watchdog { background: var(--blue-bg); color: var(--blue-fg); }
+.method { font-weight: 650; }
+.app { color: var(--muted); }
+.meta { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; color: var(--muted); font-size: 12px; margin-top: 8px; }
+.rule { border: 1px solid var(--border); border-radius: 999px; padding: 0 7px; }
+.outcome.ok { color: var(--green-fg); }
+.outcome.failed { color: var(--red-fg); }
+.window-title, .reason { margin-top: 8px; color: var(--muted); }
+.reason { color: var(--text); }
+details.payload { margin-top: 10px; border-top: 1px dashed var(--border); padding-top: 8px; }
+details.payload summary { cursor: pointer; color: var(--muted); user-select: none; }
+details.payload pre { margin: 8px 0 0; padding: 10px; border-radius: 8px; background: var(--bg); overflow: auto; white-space: pre-wrap; word-break: break-word; font: 12px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; max-height: 280px; }
+.shot-link { display: inline-block; margin-top: 10px; }
+.shot { display: block; max-width: 200px; max-height: 130px; border-radius: 8px; border: 1px solid var(--border); object-fit: contain; background: var(--bg); }
+.shot-missing { margin-top: 8px; color: var(--muted); font-size: 12px; }
+.empty { display: none; padding: 28px; text-align: center; color: var(--muted); background: var(--panel); border: 1px solid var(--border); border-radius: 12px; }
+@media (max-width: 680px) { .stats { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>dsh-cua-guard audit timeline</h1>
+    <p>Generated 2026-12-14T15:30:02.178Z · local, self-contained report</p>
+  </header>
+  <section class="stats" aria-label="Summary">
+    <div class="stat"><div class="label">Total steps</div><div class="value">7</div></div>
+    <div class="stat"><div class="label">Blocked</div><div class="value">1</div></div>
+    <div class="stat"><div class="label">Approvals</div><div class="value">2</div></div>
+    <div class="stat"><div class="label">Watchdog releases</div><div class="value">0</div></div>
+  </section>
+  <section class="filters" aria-label="Filters">
+    <label>Status
+      <select id="status-filter">
+        <option value="all">All statuses</option>
+        <option value="ALLOWED">Allowed</option>
+        <option value="ASK_REQUIRED">Approval</option>
+        <option value="BLOCKED">Blocked</option>
+        <option value="WATCHDOG_RELEASE">Watchdog release</option>
+      </select>
+    </label>
+    <label>Application
+      <select id="app-filter">
+        <option value="all">All applications</option>
+        <option value="1Password">1Password</option><option value="Unknown application">Unknown application</option><option value="rm -rf">rm -rf</option><option value="rm -rf [REDACTED]">rm -rf [REDACTED]</option>
+      </select>
+    </label>
+    <span class="visible" id="visible-count">7 records</span>
+  </section>
+  <section class="timeline" id="timeline">
+    
+    <article class="record" data-status="ASK_REQUIRED" data-app="rm -rf [REDACTED]">
+      <div class="record-head">
+        <div class="record-title">
+          <span class="badge ask">Approval</span>
+          <span class="method">getApp</span>
+          <span class="app">rm -rf [REDACTED]</span>
+        </div>
+        <time datetime="2026-12-14T15:29:20.194Z">2026-12-14T15:29:20.194Z</time>
+      </div>
+      <div class="meta">
+        <span>cua</span>
+        <span class="rule">dangerous-input-text</span>
+        <span class="duration">0 ms</span>
+        <span class="outcome failed">Tool error</span>
+        <span class="session">session acceptance-session</span>
+      </div>
+      
+      <div class="reason">Approval required: dangerous command or input text</div>
+      <details class="payload">
+        <summary>Sanitized payload</summary>
+        <pre>{&quot;toolName&quot;:&quot;cua&quot;,&quot;method&quot;:&quot;getApp&quot;,&quot;targetApp&quot;:&quot;rm -rf [REDACTED]&quot;,&quot;params&quot;:{&quot;selector&quot;:&quot;rm -rf [REDACTED]&quot;}}</pre>
+      </details>
+      
+    </article>
+
+    <article class="record" data-status="ALLOWED" data-app="Unknown application">
+      <div class="record-head">
+        <div class="record-title">
+          <span class="badge allowed">Allowed</span>
+          <span class="method">getCapabilities</span>
+          <span class="app">Unknown application</span>
+        </div>
+        <time datetime="2026-12-14T15:29:20.192Z">2026-12-14T15:29:20.192Z</time>
+      </div>
+      <div class="meta">
+        <span>cua</span>
+        
+        <span class="duration">2 ms</span>
+        <span class="outcome ok">Completed</span>
+        <span class="session">session acceptance-session</span>
+      </div>
+      
+      
+      <details class="payload">
+        <summary>Sanitized payload</summary>
+        <pre>{&quot;toolName&quot;:&quot;cua&quot;,&quot;method&quot;:&quot;getCapabilities&quot;,&quot;params&quot;:{}}</pre>
+      </details>
+      
+    </article>
+
+    <article class="record" data-status="ASK_REQUIRED" data-app="rm -rf">
+      <div class="record-head">
+        <div class="record-title">
+          <span class="badge ask">Approval</span>
+          <span class="method">getApp</span>
+          <span class="app">rm -rf</span>
+        </div>
+        <time datetime="2026-12-14T15:29:01.039Z">2026-12-14T15:29:01.039Z</time>
+      </div>
+      <div class="meta">
+        <span>cua</span>
+        <span class="rule">dangerous-input-text</span>
+        <span class="duration">1 ms</span>
+        <span class="outcome failed">Tool error</span>
+        <span class="session">session acceptance-session</span>
+      </div>
+      
+      <div class="reason">Approval required: dangerous command or input text</div>
+      <details class="payload">
+        <summary>Sanitized payload</summary>
+        <pre>{&quot;toolName&quot;:&quot;cua&quot;,&quot;method&quot;:&quot;getApp&quot;,&quot;targetApp&quot;:&quot;rm -rf&quot;,&quot;params&quot;:{&quot;selector&quot;:&quot;rm -rf&quot;}}</pre>
+      </details>
+      
+    </article>
+
+    <article class="record" data-status="ALLOWED" data-app="Unknown application">
+      <div class="record-head">
+        <div class="record-title">
+          <span class="badge allowed">Allowed</span>
+          <span class="method">getCapabilities</span>
+          <span class="app">Unknown application</span>
+        </div>
+        <time datetime="2026-12-14T15:29:01.036Z">2026-12-14T15:29:01.036Z</time>
+      </div>
+      <div class="meta">
+        <span>cua</span>
+        
+        <span class="duration">4 ms</span>
+        <span class="outcome ok">Completed</span>
+        <span class="session">session acceptance-session</span>
+      </div>
+      
+      
+      <details class="payload">
+        <summary>Sanitized payload</summary>
+        <pre>{&quot;toolName&quot;:&quot;cua&quot;,&quot;method&quot;:&quot;getCapabilities&quot;,&quot;params&quot;:{}}</pre>
+      </details>
+      
+    </article>
+
+    <article class="record" data-status="BLOCKED" data-app="1Password">
+      <div class="record-head">
+        <div class="record-title">
+          <span class="badge blocked">Blocked</span>
+          <span class="method">getApp</span>
+          <span class="app">1Password</span>
+        </div>
+        <time datetime="2026-12-14T15:28:49.181Z">2026-12-14T15:28:49.181Z</time>
+      </div>
+      <div class="meta">
+        <span>cua</span>
+        <span class="rule">sensitive-app</span>
+        <span class="duration">0 ms</span>
+        <span class="outcome failed">Tool error</span>
+        <span class="session">session acceptance-session</span>
+      </div>
+      
+      <div class="reason">Blocked: sensitive application or security process is on the hard deny list</div>
+      <details class="payload">
+        <summary>Sanitized payload</summary>
+        <pre>{&quot;toolName&quot;:&quot;cua&quot;,&quot;method&quot;:&quot;getApp&quot;,&quot;targetApp&quot;:&quot;1Password&quot;,&quot;params&quot;:{&quot;selector&quot;:&quot;1Password&quot;}}</pre>
+      </details>
+      
+    </article>
+
+    <article class="record" data-status="ALLOWED" data-app="Unknown application">
+      <div class="record-head">
+        <div class="record-title">
+          <span class="badge allowed">Allowed</span>
+          <span class="method">getCapabilities</span>
+          <span class="app">Unknown application</span>
+        </div>
+        <time datetime="2026-12-14T15:28:49.179Z">2026-12-14T15:28:49.179Z</time>
+      </div>
+      <div class="meta">
+        <span>cua</span>
+        
+        <span class="duration">47 ms</span>
+        <span class="outcome ok">Completed</span>
+        <span class="session">session acceptance-session</span>
+      </div>
+      
+      
+      <details class="payload">
+        <summary>Sanitized payload</summary>
+        <pre>{&quot;toolName&quot;:&quot;cua&quot;,&quot;method&quot;:&quot;getCapabilities&quot;,&quot;params&quot;:{}}</pre>
+      </details>
+      
+    </article>
+
+    <article class="record" data-status="ALLOWED" data-app="Unknown application">
+      <div class="record-head">
+        <div class="record-title">
+          <span class="badge allowed">Allowed</span>
+          <span class="method">listApps</span>
+          <span class="app">Unknown application</span>
+        </div>
+        <time datetime="2026-12-14T15:28:44.326Z">2026-12-14T15:28:44.326Z</time>
+      </div>
+      <div class="meta">
+        <span>cua</span>
+        
+        <span class="duration">695 ms</span>
+        <span class="outcome ok">Completed</span>
+        <span class="session">session acceptance-session</span>
+      </div>
+      
+      
+      <details class="payload">
+        <summary>Sanitized payload</summary>
+        <pre>{&quot;toolName&quot;:&quot;cua&quot;,&quot;method&quot;:&quot;listApps&quot;,&quot;params&quot;:{}}</pre>
+      </details>
+      
+    </article>
+  </section>
+  <div class="empty" id="empty">No records match the selected filters.</div>
+</main>
+<script>
+(function () {
+  var statusFilter = document.getElementById('status-filter');
+  var appFilter = document.getElementById('app-filter');
+  var records = Array.prototype.slice.call(document.querySelectorAll('.record'));
+  var visibleCount = document.getElementById('visible-count');
+  var empty = document.getElementById('empty');
+  function apply() {
+    var status = statusFilter.value;
+    var app = appFilter.value;
+    var count = 0;
+    records.forEach(function (record) {
+      var show = (status === 'all' || record.dataset.status === status)
+        && (app === 'all' || record.dataset.app === app);
+      record.hidden = !show;
+      if (show) count += 1;
+    });
+    visibleCount.textContent = count + ' records';
+    empty.style.display = count === 0 ? 'block' : 'none';
+  }
+  statusFilter.addEventListener('change', apply);
+  appFilter.addEventListener('change', apply);
+  apply();
+})();
+</script>
+</body>
+</html>

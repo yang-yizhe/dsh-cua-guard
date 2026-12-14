@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "CUA 安全护栏",
+    "description": "为 Computer Use 增加安全门禁、分级桌面互斥锁、悬空键鼠复位与脱敏 HTML 审计时间线。敏感应用与高危物理快捷键会被直接拦截；危险文本或窗口语义会拉起审批；只读观测保持并发。它与 DSH 原生应用授权和审批策略互补。使用 cua_guard_policy 查看或切换模式，使用 cua_guard_release 紧急释放，使用 cua_guard_report 生成本地审计报告。",
+    "detail": "docs/DETAIL.zh.md"
+  }
+}

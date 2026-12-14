@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "CUA guard",
+    "description": "Adds safety gates, tiered desktop locking, held-input cleanup, and a redacted HTML audit timeline around Computer Use. Sensitive applications and physical shortcuts are blocked; dangerous text or window semantics require approval; read-only observations stay parallel. Works alongside DSH's built-in application consent and approval policy. Use cua_guard_policy to inspect or change mode, cua_guard_release for an emergency reset, and cua_guard_report to open the local audit timeline.",
+    "detail": "docs/DETAIL.md"
+  }
+}

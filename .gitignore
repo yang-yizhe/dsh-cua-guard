@@ -1,0 +1,8 @@
+node_modules/
+dist/
+.npm-cache/
+.pnpm-store/
+*.log
+.DS_Store
+coverage/
+tmp/
